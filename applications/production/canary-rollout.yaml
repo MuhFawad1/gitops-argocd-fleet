@@ -1,0 +1,121 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: canary-app
+  namespace: production
+spec:
+  replicas: 5
+  revisionHistoryLimit: 3
+  
+  selector:
+    matchLabels:
+      app: canary-app
+  
+  template:
+    metadata:
+      labels:
+        app: canary-app
+    spec:
+      containers:
+      - name: app
+        image: nginx:1.25-alpine
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+  
+  strategy:
+    canary:
+      # Canary service for testing new version
+      canaryService: canary-app-canary
+      # Stable service for production traffic
+      stableService: canary-app-stable
+      
+      trafficRouting:
+        nginx:
+          stableIngress: canary-app
+      
+      steps:
+      # Start with 20% traffic to canary
+      - setWeight: 20
+      - pause: {duration: 5m}
+      
+      # Analysis phase
+      - analysis:
+          templates:
+          - templateName: success-rate
+          args:
+          - name: service-name
+            value: canary-app-canary
+      
+      # Increase to 50%
+      - setWeight: 50
+      - pause: {duration: 5m}
+      
+      # Another analysis
+      - analysis:
+          templates:
+          - templateName: success-rate
+          args:
+          - name: service-name
+            value: canary-app-canary
+      
+      # Increase to 80%
+      - setWeight: 80
+      - pause: {duration: 5m}
+      
+      # Final check before full rollout
+      - analysis:
+          templates:
+          - templateName: success-rate
+          args:
+          - name: service-name
+            value: canary-app-canary
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: canary-app-stable
+  namespace: production
+spec:
+  selector:
+    app: canary-app
+  ports:
+  - port: 80
+    targetPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: canary-app-canary
+  namespace: production
+spec:
+  selector:
+    app: canary-app
+  ports:
+  - port: 80
+    targetPort: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: canary-app
+  namespace: production
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: canary.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: canary-app-stable
+            port:
+              number: 80
