@@ -1,0 +1,17 @@
+# Local clusters: mock upstreams with realistic latency (the "Claude API" mock also fails
+# its first two calls, so fallback to "Bedrock" is visible), team key from the fake
+# secret store.
+config:
+  providers:
+    claude-api: {type: mock, fail_first: 2, latency: 200ms}
+    claude-bedrock: {type: mock, latency: 300ms}
+  models:
+    claude-opus:
+      targets:
+        - {provider: claude-api, model: claude-opus-5-5}
+        - {provider: claude-bedrock, model: anthropic.claude-opus-5-5}
+  pricing:
+    claude-opus-5-5: {input: 4.00, output: 20.00}
+    anthropic.claude-opus-5-5: {input: 4.00, output: 20.00}
+  teams:
+    payments: {key_env: GATEWAY_KEY_PAYMENTS, models: [claude-opus], requests_per_minute: 600, pii: redact}

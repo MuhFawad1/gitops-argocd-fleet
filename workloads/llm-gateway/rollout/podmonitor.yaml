@@ -1,0 +1,18 @@
+# Scrapes the admin port and copies the rollouts-pod-template-hash pod label onto every
+# series, which is what lets the analysis compare canary and stable pods.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: llm-gateway
+  namespace: llm-gateway
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm-gateway
+      app.kubernetes.io/instance: llm-gateway
+  podTargetLabels:
+    - rollouts-pod-template-hash
+  podMetricsEndpoints:
+    - port: admin
+      path: /metrics
+      interval: 15s

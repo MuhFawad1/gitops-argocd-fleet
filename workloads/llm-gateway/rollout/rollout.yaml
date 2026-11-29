@@ -1,0 +1,39 @@
+# Canary release of llm-gateway. The pod template comes from the chart's Deployment
+# (workloadRef), so the chart stays the single definition of the workload.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: llm-gateway
+  namespace: llm-gateway
+spec:
+  replicas: 3
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm-gateway
+      app.kubernetes.io/instance: llm-gateway
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: llm-gateway
+  strategy:
+    canary:
+      # No traffic router: the canary's share of traffic follows its share of replicas.
+      steps:
+        - setWeight: 34
+        - analysis:
+            templates:
+              - templateName: canary-error-ratio
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+        - setWeight: 67
+        - pause: {duration: 2m}
+        - analysis:
+            templates:
+              - templateName: canary-error-ratio
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
