@@ -1,0 +1,6 @@
+# Workload Identity Federation for GKE: impersonates a Google service account with
+# roles/secretmanager.secretAccessor on the llm-gateway secret.
+serviceAccount:
+  name: external-secrets
+  annotations:
+    iam.gke.io/gcp-service-account: external-secrets@acme-platform-prod.iam.gserviceaccount.com

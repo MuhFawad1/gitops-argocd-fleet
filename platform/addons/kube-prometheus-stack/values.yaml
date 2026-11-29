@@ -1,0 +1,9 @@
+# Discover ServiceMonitors, PodMonitors and rules from every namespace, not only this release.
+prometheus:
+  prometheusSpec:
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    retention: 15d
+grafana:
+  enabled: true

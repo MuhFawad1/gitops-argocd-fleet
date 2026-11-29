@@ -1,0 +1,7 @@
+# Microsoft Entra Workload ID: a user-assigned identity with "Key Vault Secrets User".
+serviceAccount:
+  name: external-secrets
+  annotations:
+    azure.workload.identity/client-id: 00000000-0000-0000-0000-000000000000
+podLabels:
+  azure.workload.identity/use: "true"

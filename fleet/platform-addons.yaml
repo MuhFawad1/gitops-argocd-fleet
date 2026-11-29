@@ -1,0 +1,59 @@
+# Every registered cluster gets the same add-ons at the same chart versions; only the
+# values differ by cloud (identity annotations, replica counts). Bumping a version here
+# rolls it to clusters as they follow this revision (see clusters/local.yaml).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: platform-addons
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          - clusters:
+              selector:
+                matchExpressions:
+                  - {key: cloud, operator: In, values: [aws, azure, gcp, local]}
+          - list:
+              elements:
+                - {addon: cert-manager, chartRepo: "https://charts.jetstack.io", chart: cert-manager, chartVersion: v1.21.3, addonNamespace: cert-manager}
+                - {addon: external-secrets, chartRepo: "https://charts.external-secrets.io", chart: external-secrets, chartVersion: 2.15.0, addonNamespace: external-secrets}
+                - {addon: kyverno, chartRepo: "https://kyverno.github.io/kyverno", chart: kyverno, chartVersion: 3.10.0, addonNamespace: kyverno}
+                - {addon: argo-rollouts, chartRepo: "https://argoproj.github.io/argo-helm", chart: argo-rollouts, chartVersion: 2.43.12, addonNamespace: argo-rollouts}
+                - {addon: kube-prometheus-stack, chartRepo: "https://prometheus-community.github.io/helm-charts", chart: kube-prometheus-stack, chartVersion: 94.2.2, addonNamespace: monitoring}
+  template:
+    metadata:
+      name: "{{ .addon }}-{{ .nameNormalized }}"
+      labels:
+        fleet.gitops/layer: platform
+        fleet.gitops/cloud: '{{ index .metadata.labels "cloud" }}'
+    spec:
+      project: platform
+      sources:
+        - repoURL: "{{ .chartRepo }}"
+          chart: "{{ .chart }}"
+          targetRevision: "{{ .chartVersion }}"
+          helm:
+            releaseName: "{{ .addon }}"
+            ignoreMissingValueFiles: true
+            valueFiles:
+              - "$fleet/platform/addons/{{ .addon }}/values.yaml"
+              - '$fleet/platform/addons/{{ .addon }}/values-{{ index .metadata.labels "cloud" }}.yaml'
+        - repoURL: https://github.com/MuhFawad1/gitops-argocd-fleet.git
+          targetRevision: '{{ default "main" (index .metadata.annotations "fleet.gitops/revision") }}'
+          ref: fleet
+      destination:
+        server: "{{ .server }}"
+        namespace: "{{ .addonNamespace }}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+        retry:
+          limit: 10
+          backoff: {duration: 20s, factor: 2, maxDuration: 5m}

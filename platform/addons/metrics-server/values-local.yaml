@@ -1,0 +1,6 @@
+# Local kubelets serve self-signed certificates.
+replicas: 1
+podDisruptionBudget:
+  enabled: false
+args:
+  - --kubelet-insecure-tls
