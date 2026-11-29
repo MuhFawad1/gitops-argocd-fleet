@@ -1,0 +1,4 @@
+# EKS Pod Identity: the IAM role (secretsmanager:GetSecretValue on the llm-gateway secret) is
+# associated with this service account in Terraform; no annotation needed.
+serviceAccount:
+  name: external-secrets

@@ -1,0 +1,26 @@
+# Registers the management cluster itself as a fleet member, so the same ApplicationSets
+# deploy to it. Labels drive every generator in fleet/:
+#   cloud     aws | azure | gcp | local   selects per-cloud values and overlays
+#   env       dev | staging | prod
+# The revision annotation pins which Git revision of this repo the cluster follows, so
+# a change can reach dev clusters before prod ones (default: main).
+#
+# Remote clusters are added the same way, from their kubeconfig context:
+#   argocd cluster add <context> --label cloud=aws --label env=prod \
+#     --annotation fleet.gitops/revision=v1.4.0
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cluster-in-cluster
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+    cloud: local
+    env: dev
+  annotations:
+    fleet.gitops/revision: main
+type: Opaque
+stringData:
+  name: in-cluster
+  server: https://kubernetes.default.svc
+  config: '{"tlsClientConfig":{"insecure":false}}'

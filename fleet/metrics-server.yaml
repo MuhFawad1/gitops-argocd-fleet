@@ -1,0 +1,47 @@
+# HPAs need the resource metrics API. AKS and GKE run metrics-server as a managed
+# component; EKS and local clusters (kind, OrbStack) do not, so only they get this add-on.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: metrics-server
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - clusters:
+        selector:
+          matchExpressions:
+            - {key: cloud, operator: In, values: [aws, local]}
+  template:
+    metadata:
+      name: "metrics-server-{{ .nameNormalized }}"
+      labels:
+        fleet.gitops/layer: platform
+    spec:
+      project: platform
+      sources:
+        - repoURL: https://kubernetes-sigs.github.io/metrics-server/
+          chart: metrics-server
+          targetRevision: 3.14.0
+          helm:
+            releaseName: metrics-server
+            ignoreMissingValueFiles: true
+            valueFiles:
+              - $fleet/platform/addons/metrics-server/values.yaml
+              - '$fleet/platform/addons/metrics-server/values-{{ index .metadata.labels "cloud" }}.yaml'
+        - repoURL: https://github.com/MuhFawad1/gitops-argocd-fleet.git
+          targetRevision: '{{ default "main" (index .metadata.annotations "fleet.gitops/revision") }}'
+          ref: fleet
+      destination:
+        server: "{{ .server }}"
+        namespace: kube-system
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - ServerSideApply=true
+        retry:
+          limit: 10
+          backoff: {duration: 20s, factor: 2, maxDuration: 5m}

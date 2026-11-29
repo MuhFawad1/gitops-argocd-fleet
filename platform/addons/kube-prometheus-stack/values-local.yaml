@@ -1,0 +1,14 @@
+# Lean local footprint: no node exporter (needs host access), no Alertmanager.
+prometheus:
+  prometheusSpec:
+    retention: 1d
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+alertmanager:
+  enabled: false
+nodeExporter:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+grafana:
+  enabled: false

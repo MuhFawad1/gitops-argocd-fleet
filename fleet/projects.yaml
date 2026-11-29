@@ -1,0 +1,45 @@
+# Two projects with different blast radius: the platform team may install cluster-wide
+# resources; workloads may only deploy into their own namespaces.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  description: Cluster add-ons and policies, owned by the platform team.
+  sourceRepos:
+    - https://github.com/MuhFawad1/gitops-argocd-fleet.git
+    - https://charts.jetstack.io
+    - https://charts.external-secrets.io
+    - https://kyverno.github.io/kyverno
+    - https://argoproj.github.io/argo-helm
+    - https://prometheus-community.github.io/helm-charts
+    - https://kubernetes-sigs.github.io/metrics-server/
+  destinations:
+    - server: "*"
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: workloads
+  namespace: argocd
+spec:
+  description: Application teams. Namespaced resources only, in their own namespaces.
+  sourceRepos:
+    - https://github.com/MuhFawad1/gitops-argocd-fleet.git
+    - https://github.com/MuhFawad1/llm-gateway.git
+  destinations:
+    - server: "*"
+      namespace: llm-gateway
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
