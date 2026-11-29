@@ -1,386 +1,207 @@
-# ⚙️ GitOps ArgoCD Fleet
+# gitops-argocd-fleet: one platform on EKS, AKS and GKE
 
-[![ArgoCD](https://img.shields.io/badge/ArgoCD-2.9+-00C7B7?logo=argo)](https://argo-cd.readthedocs.io/)
-[![Kubernetes](https://img.shields.io/badge/Kubernetes-1.28+-326CE5?logo=kubernetes)](https://kubernetes.io/)
-[![Helm](https://img.shields.io/badge/Helm-3.0+-0F1689?logo=helm)](https://helm.sh/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/MuhFawad1/gitops-argocd-fleet/actions/workflows/ci.yml/badge.svg)](https://github.com/MuhFawad1/gitops-argocd-fleet/actions/workflows/ci.yml)
+[![End-to-end](https://github.com/MuhFawad1/gitops-argocd-fleet/actions/workflows/e2e.yml/badge.svg)](https://github.com/MuhFawad1/gitops-argocd-fleet/actions/workflows/e2e.yml)
+![Argo CD 3.6](https://img.shields.io/badge/argo%20cd-3.6-EF7B4D)
+![Kyverno 1.20](https://img.shields.io/badge/kyverno-1.20-1F6FEB)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Production GitOps implementation using ArgoCD with the App of Apps pattern, multi-environment deployments, and progressive delivery with Argo Rollouts.
+An Argo CD fleet that gives every Kubernetes cluster the same platform. The platform
+has:
 
-## 🎯 Overview
+- certificates, secrets from the cloud's secret manager, admission policies, progressive
+  delivery and monitoring
+- a production workload, [llm-gateway](https://github.com/MuhFawad1/llm-gateway),
+  released by canary with automated analysis
 
-This repository demonstrates a complete GitOps workflow for Kubernetes using ArgoCD. It includes infrastructure applications, sample workloads, helm charts, and Kustomize overlays for managing applications across dev, staging, and production environments.
+A cluster joins by registering one labelled Secret. Its `cloud` label (aws, azure,
+gcp, local) selects everything that differs between clouds. The manifests themselves
+are the same everywhere.
 
-### ✨ Key Features
-
-- **App of Apps Pattern**: Hierarchical application management
-- **Multi-Environment**: Dev, Staging, Production with environment-specific configurations
-- **Secret Management**: Sealed Secrets for encrypted secrets in Git
-- **Progressive Delivery**: Canary and blue-green deployments with Argo Rollouts
-- **Infrastructure as Code**: ArgoCD, cert-manager, ingress-nginx, and more
-- **GitOps Principles**: Git as single source of truth for cluster state
-- **Self-Healing**: Automatic sync and drift detection
-
-## 📁 Repository Structure
-
-```
-├── infrastructure/              # Platform infrastructure apps
-│   ├── argocd/                # ArgoCD installation
-│   ├── cert-manager/          # Certificate management
-│   ├── ingress-nginx/         # Ingress controller
-│   ├── sealed-secrets/        # Sealed Secrets controller
-│   ├── prometheus/            # Monitoring stack
-│   └── argo-rollouts/         # Progressive delivery
-├── applications/              # Application deployments
-│   ├── dev/                  # Development environment
-│   ├── staging/              # Staging environment
-│   └── production/           # Production environment
-├── helm-charts/              # Custom Helm charts
-│   ├── web-app/
-│   └── api-service/
-├── kustomize-overlays/       # Kustomize configurations
-│   ├── base/
-│   ├── dev/
-│   ├── staging/
-│   └── production/
-└── bootstrap/                # Initial cluster bootstrap
-    └── root-app.yaml         # App of Apps root
-```
-
-## 🏗️ Architecture
+The whole fleet runs end to end on a local cluster, and CI boots it on kind for every
+pull request.
 
 ```mermaid
-graph TB
-    Git[Git Repository<br/>Single Source of Truth]
-    
-    subgraph "ArgoCD Control Plane"
-        RootApp[Root Application<br/>App of Apps]
-        
-        subgraph "Infrastructure Apps"
-            Infra1[cert-manager]
-            Infra2[ingress-nginx]
-            Infra3[sealed-secrets]
-            Infra4[prometheus]
-        end
-        
-        subgraph "Application Apps"
-            AppDev[Dev Apps]
-            AppStaging[Staging Apps]
-            AppProd[Production Apps]
-        end
-    end
-    
-    subgraph "Kubernetes Cluster"
-        subgraph "Infrastructure"
-            CM[Cert Manager Pods]
-            IN[Nginx Ingress Pods]
-            SS[Sealed Secrets Controller]
-            PM[Prometheus Stack]
-        end
-        
-        subgraph "Workloads"
-            Dev[Dev Namespace]
-            Staging[Staging Namespace]
-            Prod[Production Namespace]
-        end
-    end
-    
-    Git -->|Monitors| RootApp
-    RootApp -->|Manages| Infra1
-    RootApp -->|Manages| Infra2
-    RootApp -->|Manages| Infra3
-    RootApp -->|Manages| AppDev
-    RootApp -->|Manages| AppStaging
-    RootApp -->|Manages| AppProd
-    
-    Infra1 -->|Deploys| CM
-    Infra2 -->|Deploys| IN
-    Infra3 -->|Deploys| SS
-    AppDev -->|Deploys| Dev
-    AppStaging -->|Deploys| Staging
-    AppProd -->|Deploys| Prod
+flowchart LR
+    G[(this repo)] --> R[root app: fleet/]
+    R --> P[AppProjects<br/>platform · workloads]
+    R --> A[ApplicationSets]
+    S[[cluster Secrets<br/>cloud=aws|azure|gcp|local<br/>fleet.gitops/revision]] --> A
+    A --> ADD[add-ons<br/>cert-manager · external-secrets<br/>kyverno · argo-rollouts<br/>kube-prometheus-stack · metrics-server]
+    A --> CFG[platform config<br/>policies · ClusterSecretStore]
+    A --> W[llm-gateway<br/>chart from its repo @ v0.1.2<br/>+ Rollout · analysis · HPA]
+    ADD & CFG & W --> K1[EKS] & K2[AKS] & K3[GKE] & K4[local]
 ```
 
-## 🚀 Quick Start
+## What every cluster gets
 
-### Prerequisites
+| Layer | Component | Version | Notes |
+|---|---|---|---|
+| Add-on | cert-manager | v1.21.3 | CRDs managed by the chart |
+| Add-on | External Secrets Operator | 2.15.0 | cloud identity per cluster, no static credentials |
+| Add-on | Kyverno | 3.10.0 (Kyverno 1.20) | CEL policies, cosign keyless verification |
+| Add-on | Argo Rollouts | 2.43.12 | canary releases with Prometheus analysis |
+| Add-on | kube-prometheus-stack | 94.2.2 | scrapes PodMonitors and ServiceMonitors from every namespace |
+| Add-on | metrics-server | 3.14.0 | EKS and local only; AKS and GKE manage their own |
+| Config | admission policies | | requests/limits, probes, no `:latest`, signed images only |
+| Config | ClusterSecretStore `platform` | | Secrets Manager, Key Vault, Secret Manager, or a fake store |
+| Workload | llm-gateway | v0.1.2 | canary 34% → 67% → 100%, gated on the canary's own 5xx ratio |
 
-- Kubernetes cluster (1.28+)
-- kubectl configured
-- Helm 3.0+
-- ArgoCD CLI (optional)
+Two AppProjects limit the blast radius. `platform` may install cluster-scoped
+resources from a fixed list of chart repositories. `workloads` may deploy only into
+`llm-gateway`, and the only cluster-scoped kind it may create is Namespace.
 
-### 1. Bootstrap ArgoCD
+## How the clouds differ
+
+The objects are identical on every cloud. Only values files and overlays differ, and
+the `cloud` label chooses them ([ADR 0005](docs/adr/0005-cloud-differences-in-values-only.md)).
+
+| | AWS (EKS) | Azure (AKS) | GCP (GKE) |
+|---|---|---|---|
+| Pod credentials | EKS Pod Identity | Entra Workload ID | Workload Identity Federation for GKE |
+| Secrets | Secrets Manager | Key Vault | Secret Manager |
+| Gateway upstream | Claude on Bedrock, then Claude API | Azure OpenAI, then Claude API | Claude on Vertex AI, then Claude API |
+| metrics-server | from this fleet | managed | managed |
+
+## Run it locally
+
+You need a local cluster (kind, OrbStack, Docker Desktop) and kubectl.
 
 ```bash
-# Create ArgoCD namespace
-kubectl create namespace argocd
-
-# Install ArgoCD
-kubectl apply -n argocd -f infrastructure/argocd/install.yaml
-
-# Wait for ArgoCD to be ready
-kubectl wait --for=condition=available --timeout=300s \
-  deployment/argocd-server -n argocd
-
-# Get initial admin password
-kubectl  -n argocd get secret argocd-initial-admin-secret \
-  -o jsonpath="{.data.password}" | base64 -d
-
-# Port forward to access UI
-kubectl port-forward svc/argocd-server -n argocd 8080:443
+make bootstrap                    # Argo CD v3.6.3, the cluster Secret (cloud=local), the root app
+make bootstrap REVISION=my-branch # run the whole fleet from a branch instead of main
+make status                       # applications, the rollout and its analysis runs
 ```
 
-### 2. Deploy Root Application (App of Apps)
+Once Argo CD has synced everything, all nine applications are Synced and Healthy. To
+give the canary analysis something to measure, start synthetic traffic:
 
 ```bash
-# Apply root application
-kubectl apply -f bootstrap/root-app.yaml
-
-# Watch ArgoCD deploy all applications
-kubectl get applications -n argocd --watch
+kubectl apply -f examples/traffic.yaml   # 4 workers in a namespace the gateway's NetworkPolicy admits
 ```
 
-### 3. Access ArgoCD UI
+Offline checks:
 
 ```bash
-# Open browser
-open https://localhost:8080
-
-# Login with:
-# Username: admin
-# Password: <from step 1>
+make validate          # kubeconform: fleet, every cloud overlay, the rollout objects
+make policies          # kyverno test: 19 cases
+make verify-signature  # the real llm-gateway:0.1.2 signature against the policy
 ```
 
-## 📊 Application Management
+## Verified end to end
 
-### App of Apps Pattern
+These results come from a local run (OrbStack, Kubernetes 1.36), and CI repeats the
+first three on kind:
 
-The root application (`bootstrap/root-app.yaml`) manages all other applications:
+- **Convergence.** All 9 generated applications reach Synced/Healthy from an empty
+  cluster, with no manual step after `make bootstrap`. On a GitHub-hosted runner, the
+  fleet goes from an empty kind cluster to all nine healthy in about four minutes.
+- **Admission.** A `:latest` image in an enforced namespace is denied: `Policy
+  disallow-latest-tag failed: The latest tag is not allowed; pin a version.`
+- **Signatures.** The `ghcr.io/muhfawad1/llm-gateway:0.1.2` pods pass cosign keyless
+  verification against the release workflow's identity. Kyverno then rewrites them to
+  the verified digest.
+- **Good canary.** A release under synthetic traffic passed both analysis runs, six
+  measurements of its own pods' error ratio, all `[0]`, and was promoted to stable.
+- **Bad canary.** A release whose upstreams fail every call measured `[1]` and was
+  aborted at 34%, about two minutes after its pod started. The stable pods that scaled
+  back up kept their own config and served only 200s.
+- **Pod replacement.** Deleting a gateway pod under traffic failed no requests: 200 of
+  200 succeeded while it drained.
+- **Secrets.** On the local cluster, the ExternalSecret materialises the gateway's keys
+  from the fake store. The same object reads from the cloud secret manager on EKS, AKS
+  and GKE.
 
-```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: root-app
-  namespace: argocd
-spec:
-  project: default
-  source:
-    repoURL: https://github.com/MuhFawad1/gitops-argocd-fleet
-    targetRevision: main
-    path: applications/production
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: argocd
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-```
+The first runs of these tests found four problems: a canary analysis that passed on no
+data, a ConfigMap shared across ReplicaSets that undid rollbacks, an upgrade that briefly
+rendered a mixed chart and image, and connections refused while pods shut down. The
+fixes are in [ADR 0004](docs/adr/0004-canary-analysis-on-canary-pods.md),
+[ADR 0002](docs/adr/0002-workload-chart-from-its-own-repository.md), and llm-gateway
+[0.1.1](https://github.com/MuhFawad1/llm-gateway/releases/tag/v0.1.1) and
+[0.1.2](https://github.com/MuhFawad1/llm-gateway/releases/tag/v0.1.2).
 
-### Multi-Environment Promotion
+## What CI checks
 
-Promote changes through environments:
+| Workflow | Job | Proves |
+|---|---|---|
+| CI | Manifests | every fleet object, overlay and rollout object passes Kubernetes and CRD schemas (strict) |
+| CI | Add-ons | each add-on's values render with its pinned chart, once per cloud |
+| CI | Policies | 19 Kyverno test cases; the real release signature passes; the same image fails when a different signer is required |
+| CI | Contract | the gateway chart at `v0.1.2`, rendered with each cloud's values, produces a config the released binary accepts (`-check`) |
+| End-to-end | Fleet on kind | Argo CD runs the fleet at the commit under test; all applications become Healthy, the gateway pods only after their signatures verify; `:latest` is denied |
 
-```bash
-# 1. Merge to main -> Auto-deploy to dev
-git checkout main
-git merge feature/new-app
-git push
+All actions are pinned to commit SHAs, and Dependabot keeps them current.
 
-# 2. Tag for staging
-git tag -a staging-v1.2.0 -m "Staging release"
-git push --tags
+## Add a cluster
 
-# 3. Tag for production (after validation)
-git tag -a production-v1.2.0-m "Production release"
-git push --tags
-```
-
-## 🔐 Secret Management
-
-Using Sealed Secrets for encrypted secrets in Git:
-
-```bash
-# Install kubeseal CLI
-brew install kubeseal
-
-# Create a secret
-kubectl create secret generic db-credentials \
-  --from-literal=username=admin \
-  --from-literal=password=secret123 \
-  --dry-run=client -o yaml > secret.yaml
-
-# Seal the secret
-kubeseal --format=yaml < secret.yaml > sealed-secret.yaml
-
-# Commit sealed secret to Git
-git add sealed-secret.yaml
-git commit -m "Add database credentials"
-git push
-```
-
-## 🎯 Progressive Delivery
-
-### Canary Deployment with Argo Rollouts
-
-```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Rollout
-metadata:
-  name: web-app
-spec:
-  replicas: 10
-  strategy:
-    canary:
-      steps:
-      - setWeight: 20      # 20% traffic to new version
-      - pause: {duration: 5m}
-      - setWeight: 50      # 50% traffic
-      - pause: {duration: 5m}
-      - setWeight: 80      # 80% traffic
-      - pause: {duration: 5m}
-  template:
-    spec:
-      containers:
-      - name: web-app
-        image: webapp:v2.0.0
-```
-
-### Blue-Green Deployment
-
-```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Rollout
-metadata:
-  name: api-service
-spec:
-  replicas: 3
-  strategy:
-    blueGreen:
-      activeService: api-service-active
-      previewService: api-service-preview
-      autoPromotionEnabled: false
-      scaleDownDelaySeconds: 300
-  template:
-    spec:
-      containers:
-      - name: api
-        image: api:v3.0.0
-```
-
-## 📈 Monitoring & Observability
-
-### ArgoCD Metrics
-
-- **Application Health**: Track application sync status
-- **Sync Performance**: Monitor sync duration and frequency
-- **Drift Detection**: Alert on configuration drift
-
-### Integration with Prometheus
+Register the cluster with Argo CD as a Secret with the fleet labels. Usually the
+Terraform that creates the cluster writes this Secret. For EKS:
 
 ```yaml
 apiVersion: v1
-kind: ServiceMonitor
+kind: Secret
 metadata:
-  name: argocd-metrics
-spec:
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: argocd-metrics
-  endpoints:
-  - port: metrics
+  name: eks-prod-use1
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+    cloud: aws
+    env: prod
+  annotations:
+    fleet.gitops/revision: v1.4.0     # optional: pin this cluster to a fleet release
+type: Opaque
+stringData:
+  name: eks-prod-use1
+  server: https://ABCD1234.gr7.us-east-1.eks.amazonaws.com
+  config: |
+    {"awsAuthConfig": {"clusterName": "prod-use1", "roleARN": "arn:aws:iam::111122223333:role/argocd-fleet"},
+     "tlsClientConfig": {"caData": "<base64 CA>"}}
 ```
 
-## 🔄 GitOps Workflow
+Every ApplicationSet picks the cluster up on its next reconcile. To move a cluster to
+a new fleet release, change its annotation
+([ADR 0001](docs/adr/0001-cluster-labels-and-revision-pinning.md)).
 
-### Development Flow
+## Design decisions
 
-1. **Create Feature Branch**
-   ```bash
-   git checkout -b feature/new-app
-   ```
+| ADR | Decision |
+|---|---|
+| [0001](docs/adr/0001-cluster-labels-and-revision-pinning.md) | Select clusters by label; pin each cluster to a fleet revision |
+| [0002](docs/adr/0002-workload-chart-from-its-own-repository.md) | Deploy the workload chart from its own repository; layer the Rollout on with `workloadRef` |
+| [0003](docs/adr/0003-admission-policies-in-kyverno-cel.md) | Admission policies as Kyverno CEL policies, with keyless signature checks |
+| [0004](docs/adr/0004-canary-analysis-on-canary-pods.md) | Judge a canary by its own pods' error ratio |
+| [0005](docs/adr/0005-cloud-differences-in-values-only.md) | Keep cloud differences in values files and overlays |
 
-2. **Add Application Manifest**
-   ```bash
-   # Add to applications/dev/
-   vim applications/dev/new-app.yaml
-   ```
+## Layout
 
-3. **Test in Dev Environment**
-   ```bash
-   git commit -am "Add new app"
-   git push origin feature/new-app
-   # ArgoCD automatically syncs to dev
-   ```
-
-4. **Promote to Staging**
-   ```bash
-   # Copy to staging with environment-specific configs
-   cp applications/dev/new-app.yaml applications/staging/
-   # Update image tag, resources, etc.
-   vim applications/staging/new-app.yaml
-   ```
-
-5. **Production Release**
-   ```bash
-   # After staging validation
-   cp applications/staging/new-app.yaml applications/production/
-   git tag -a prod-v1.0.0
-   git push --tags
-   ```
-
-## 🛠️ Disaster Recovery
-
-### Backup ArgoCD
-
-```bash
-# Export all applications
-kubectl get applications -n argocd -o yaml > argocd-apps-backup.yaml
-
-# Export application projects
-kubectl get appprojects -n argocd -o yaml > argocd-projects-backup.yaml
+```text
+bootstrap/            the root Application
+clusters/             cluster registration for a local cluster (cloud=local)
+fleet/                AppProjects and ApplicationSets: what runs where
+platform/addons/      Helm values per add-on: values.yaml + values-<cloud>.yaml
+platform/config/      Kyverno policies (base), ClusterSecretStore per cloud (overlays), policy tests
+workloads/llm-gateway values per cloud; rollout/ holds the Rollout, analysis, HPA, secrets
+docs/adr/             design decisions
 ```
 
-### Restore Cluster
+## Related
 
-```bash
-# 1. Bootstrap ArgoCD
-kubectl apply -f infrastructure/argocd/install.yaml
+- [llm-gateway](https://github.com/MuhFawad1/llm-gateway): the workload and its chart
+- [monitoring-observability-stack](https://github.com/MuhFawad1/monitoring-observability-stack):
+  the SLO behind the canary threshold
 
-# 2. Apply root application
-kubectl apply -f bootstrap/root-app.yaml
+## Roadmap
 
-# 3. ArgoCD will restore all applications from Git
-```
+- Canary tests in CI: a healthy and a broken release on kind, asserting promotion and
+  abort.
+- A minimum request count per analysis measurement, so a quiet canary cannot pass
+  unexamined.
+- Argo CD notifications for sync failures and aborted rollouts.
+- Traffic-router canaries (Gateway API) for exact weights independent of replica count.
+- Fleet releases: tag this repository and move `env=prod` clusters by annotation only
+  after `env=dev` has been healthy on the same tag.
+- Kyverno policy reports exported to Prometheus, with an alert on new violations.
 
-## 📚 Best Practices
+## License
 
-1. **Use App of Apps Pattern**: Manage applications hierarchically
-2. **Environment Isolation**: Separate namespaces and configs per environment
-3. **Automated Sync**: Enable auto-sync for non-production
-4. **Manual Approval**: Production requires manual sync approval
-5. **Sealed Secrets**: Never commit plain secrets to Git
-6. **Health Checks**: Define custom health checks for CRDs
-7. **Sync Waves**: Control deployment order with annotations
-8. **Pruning**: Enable auto-pruning for resource cleanup
-
-## 🤝 Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
-
-## 📄 License
-
-MIT License - see [LICENSE](LICENSE)
-
-## 🙏 Resources
-
-- [ArgoCD Documentation](https://argo-cd.readthedocs.io/)
-- [Argo Rollouts](https://argoproj.github.io/argo-rollouts/)
-- [Sealed Secrets](https://sealed-secrets.netlify.app/)
-- [GitOps Principles](https://opengitops.dev/)
-
----
-
-**⭐ Star this repository for GitOps best practices!**
+[MIT](LICENSE)
