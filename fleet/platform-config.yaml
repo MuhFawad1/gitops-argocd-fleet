@@ -1,0 +1,40 @@
+# Cluster-wide configuration that needs the add-on CRDs: Kyverno policies (shared) and
+# the External Secrets store for the cluster's cloud secret manager (per cloud).
+# Until the CRDs exist, dry-run is skipped and the sync retries.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: platform-config
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - clusters:
+        selector:
+          matchExpressions:
+            - {key: cloud, operator: In, values: [aws, azure, gcp, local]}
+  template:
+    metadata:
+      name: "platform-config-{{ .nameNormalized }}"
+      labels:
+        fleet.gitops/layer: platform
+    spec:
+      project: platform
+      source:
+        repoURL: https://github.com/MuhFawad1/gitops-argocd-fleet.git
+        targetRevision: '{{ default "main" (index .metadata.annotations "fleet.gitops/revision") }}'
+        path: 'platform/config/overlays/{{ index .metadata.labels "cloud" }}'
+      destination:
+        server: "{{ .server }}"
+        namespace: kyverno
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - SkipDryRunOnMissingResource=true
+          - ServerSideApply=true
+        retry:
+          limit: 10
+          backoff: {duration: 30s, factor: 2, maxDuration: 5m}

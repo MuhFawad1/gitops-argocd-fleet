@@ -1,0 +1,48 @@
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-signed-images
+  annotations:
+    policies.kyverno.io/title: Only images signed by a release workflow
+    policies.kyverno.io/description: >-
+      ghcr.io/muhfawad1 images must carry a Sigstore keyless signature made by a
+      release.yml workflow of a MuhFawad1 repository on a version tag. An image pushed
+      by hand, from a branch, or by another repository is rejected at admission.
+spec:
+  validationActions: [Deny]
+  webhookConfiguration:
+    timeoutSeconds: 30
+  # Defaults kept on purpose: tags are rewritten to digests at admission and the digest
+  # is what gets verified, so a tag repointed after signing cannot slip through.
+  validationConfigurations:
+    mutateDigest: true
+    verifyDigest: true
+    required: true
+  # Pods only: rewriting Deployment/Rollout templates would show up as Argo CD drift.
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+    namespaceSelector:
+      matchLabels:
+        policy.fleet.gitops/enforce: "true"
+  matchImageReferences:
+    - glob: "ghcr.io/muhfawad1/*"
+  attestors:
+    - name: release
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/MuhFawad1/[a-z0-9-]+/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - message: Images must be signed by a MuhFawad1 release workflow.
+      expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
