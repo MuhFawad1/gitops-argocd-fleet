@@ -1,0 +1,16 @@
+# Fleet-wide overrides of the llm-gateway chart (github.com/MuhFawad1/llm-gateway).
+# No image tag here: the chart's appVersion selects the image, so the chart revision in
+# fleet/workloads.yaml moves chart and image together (docs/adr/0002).
+# The Deployment is only the pod template for the Rollout (rollout/rollout.yaml), which runs
+# the pods. Keeping it at zero replicas in Git stops Argo CD and Argo Rollouts fighting.
+replicaCount: 0
+autoscaling:
+  enabled: false            # rollout/hpa.yaml scales the Rollout instead
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+serviceMonitor:
+  enabled: false            # rollout/podmonitor.yaml keeps the pod-template-hash label for analysis
+networkPolicy:
+  enabled: true
+envFromSecret: llm-gateway-secrets   # created by rollout/external-secret.yaml

@@ -1,0 +1,34 @@
+# The canary fails if its own 5xx ratio goes above 1%: twice the 0.5% error budget of the
+# llm-gateway availability SLO (github.com/MuhFawad1/monitoring-observability-stack).
+# Only the canary pods are measured, through the rollouts-pod-template-hash label.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: canary-error-ratio
+  namespace: llm-gateway
+spec:
+  args:
+    - name: canary-hash
+    - name: prometheus-address
+      value: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+  metrics:
+    - name: canary-5xx-ratio
+      # A canary pod that has just become ready has no series yet: Prometheus has to
+      # discover it and scrape it twice (every 15s) before rate() returns anything.
+      # Without this delay the first measurement sees no data and passes by default.
+      initialDelay: 1m
+      interval: 1m
+      count: 3
+      failureLimit: 1
+      # No data after the delay means no traffic: pass, rather than block quiet clusters.
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] <= 0.01
+      failureCondition: len(result) > 0 && !isNaN(result[0]) && result[0] > 0.01
+      provider:
+        prometheus:
+          address: "{{args.prometheus-address}}"
+          # "or vector(0)": a healthy canary has no 5xx series at all, and without it the
+          # ratio would be empty, indistinguishable from a canary that got no traffic.
+          query: |
+            (sum(rate(llm_gateway_requests_total{status=~"5..", rollouts_pod_template_hash="{{args.canary-hash}}"}[2m])) or vector(0))
+            /
+            sum(rate(llm_gateway_requests_total{rollouts_pod_template_hash="{{args.canary-hash}}"}[2m]))

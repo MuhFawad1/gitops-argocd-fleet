@@ -1,0 +1,53 @@
+# Synthetic traffic for the local cluster, so canary analysis has something to measure.
+# Four workers, each with a connect timeout: a request that lands on a pod being
+# deleted fails fast instead of stalling the worker for the kernel's TCP timeout.
+#   kubectl apply -f examples/traffic.yaml
+#   kubectl -n traffic logs -f deploy/traffic | sort | uniq -c   # status codes
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: traffic
+  labels:
+    llm-gateway.io/client: "true"   # the gateway's NetworkPolicy admits client namespaces
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic
+  namespace: traffic
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: traffic}
+  template:
+    metadata:
+      labels:
+        app: traffic
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: load
+          image: curlimages/curl:8.17.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              worker() {
+                while true; do
+                  curl -s -o /dev/null -w '%{http_code}\n' --connect-timeout 2 --max-time 15 \
+                    http://llm-gateway.llm-gateway.svc/v1/chat/completions \
+                    -H 'Authorization: Bearer sk-local-payments' \
+                    -d '{"model":"claude-opus","messages":[{"role":"user","content":"status of txn_1001"}]}'
+                  sleep 0.5
+                done
+              }
+              for i in 1 2 3 4; do worker & done
+              wait
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 20m, memory: 16Mi}
+            limits: {memory: 64Mi}

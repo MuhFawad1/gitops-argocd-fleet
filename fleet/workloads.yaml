@@ -1,0 +1,50 @@
+# llm-gateway on every cluster, from its own repository's Helm chart at a released tag
+# (one source of truth for the chart), with fleet-owned values and the progressive
+# delivery objects (Rollout, analysis, HPA, secrets) layered on from this repo.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: llm-gateway
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - clusters:
+        selector:
+          matchExpressions:
+            - {key: cloud, operator: In, values: [aws, azure, gcp, local]}
+  template:
+    metadata:
+      name: "llm-gateway-{{ .nameNormalized }}"
+      labels:
+        fleet.gitops/layer: workloads
+    spec:
+      project: workloads
+      sources:
+        - repoURL: https://github.com/MuhFawad1/llm-gateway.git
+          targetRevision: v0.1.2
+          path: deploy/helm/llm-gateway
+          helm:
+            releaseName: llm-gateway
+            valueFiles:
+              - $fleet/workloads/llm-gateway/values.yaml
+              - '$fleet/workloads/llm-gateway/values-{{ index .metadata.labels "cloud" }}.yaml'
+        - repoURL: https://github.com/MuhFawad1/gitops-argocd-fleet.git
+          targetRevision: '{{ default "main" (index .metadata.annotations "fleet.gitops/revision") }}'
+          ref: fleet
+        - repoURL: https://github.com/MuhFawad1/gitops-argocd-fleet.git
+          targetRevision: '{{ default "main" (index .metadata.annotations "fleet.gitops/revision") }}'
+          path: workloads/llm-gateway/rollout
+      destination:
+        server: "{{ .server }}"
+        namespace: llm-gateway
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - SkipDryRunOnMissingResource=true
+        retry:
+          limit: 10
+          backoff: {duration: 30s, factor: 2, maxDuration: 5m}
