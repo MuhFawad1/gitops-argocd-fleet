@@ -135,7 +135,10 @@ All actions are pinned to commit SHAs, and Dependabot keeps them current.
 ## Add a cluster
 
 Register the cluster with Argo CD as a Secret with the fleet labels. Usually the
-Terraform that creates the cluster writes this Secret. For EKS:
+Terraform that creates the cluster writes this Secret: the `argocd-cluster` module in
+[terraform-multicloud-modules](https://github.com/MuhFawad1/terraform-multicloud-modules)
+does it for EKS, AKS and GKE. It also creates the workload identities and secret stores
+this fleet expects. For EKS:
 
 ```yaml
 apiVersion: v1
@@ -186,6 +189,8 @@ docs/adr/             design decisions
 
 ## Related
 
+- [terraform-multicloud-modules](https://github.com/MuhFawad1/terraform-multicloud-modules):
+  the EKS, AKS and GKE clusters, identities and secret stores this fleet runs on
 - [llm-gateway](https://github.com/MuhFawad1/llm-gateway): the workload and its chart
 - [monitoring-observability-stack](https://github.com/MuhFawad1/monitoring-observability-stack):
   the SLO behind the canary threshold

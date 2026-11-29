@@ -33,7 +33,10 @@ chosen by the `cloud` label (ADR 0001), differ:
 ## Consequences
 
 - The cloud identities (IAM roles, managed identities, Google service accounts) and the
-  secrets themselves are created by the Terraform that builds each cluster, not here.
+  secret stores are created by the Terraform that builds each cluster, not here:
+  [terraform-multicloud-modules](https://github.com/MuhFawad1/terraform-multicloud-modules),
+  whose tests pin the service-account names and the `llm-gateway` secret name this
+  fleet depends on. The secret values are set outside Terraform.
   The client IDs and project names in the values files are placeholders for that output.
 - CI renders every add-on and the gateway chart once per cloud, so a values file that a
   chart rejects fails before it reaches a cluster.
