@@ -1,0 +1,3 @@
+.DS_Store
+platform/config/tests/report.yaml
+platform/config/tests/wrong-signer.yaml

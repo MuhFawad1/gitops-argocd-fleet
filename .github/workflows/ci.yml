@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KUBECONFORM_VERSION: v0.8.0
+  KYVERNO_VERSION: v1.20.0
+  CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+
+jobs:
+  manifests:
+    name: Manifests validate against Kubernetes and CRD schemas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install kubeconform
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP/bin" kubeconform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Fleet, bootstrap and cluster registration
+        run: kubeconform -strict -summary -schema-location default -schema-location "$CRD_SCHEMAS" fleet/*.yaml bootstrap/*.yaml clusters/*.yaml
+      - name: Platform config overlays and rollout objects
+        run: |
+          for dir in platform/config/overlays/*/ workloads/llm-gateway/rollout/; do
+            echo "::group::${dir}"
+            kubectl kustomize "${dir}" | kubeconform -strict -summary -schema-location default -schema-location "$CRD_SCHEMAS"
+            echo "::endgroup::"
+          done
+
+  addons:
+    name: Add-on values render with their pinned charts (every cloud)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Render each add-on for each cloud with the versions in fleet/
+        run: |
+          # name|repo|chart|version, mirrored from fleet/platform-addons.yaml and fleet/metrics-server.yaml
+          addons="cert-manager|https://charts.jetstack.io|cert-manager|v1.21.3
+          external-secrets|https://charts.external-secrets.io|external-secrets|2.15.0
+          kyverno|https://kyverno.github.io/kyverno|kyverno|3.10.0
+          argo-rollouts|https://argoproj.github.io/argo-helm|argo-rollouts|2.43.12
+          kube-prometheus-stack|https://prometheus-community.github.io/helm-charts|kube-prometheus-stack|94.2.2
+          metrics-server|https://kubernetes-sigs.github.io/metrics-server/|metrics-server|3.14.0"
+          echo "$addons" | while IFS='|' read -r name repo chart version; do
+            name=$(echo "$name" | xargs)
+            for cloud in aws azure gcp local; do
+              args=(-f "platform/addons/${name}/values.yaml")
+              if [ -f "platform/addons/${name}/values-${cloud}.yaml" ]; then args+=(-f "platform/addons/${name}/values-${cloud}.yaml"); fi
+              helm template "${name}" "${chart}" --repo "${repo}" --version "${version}" "${args[@]}" > /dev/null
+              echo "ok ${name} ${version} (${cloud})"
+            done
+          done
+
+  policies:
+    name: Kyverno policy tests and real signature verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Kyverno CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/kyverno-cli_${KYVERNO_VERSION}_linux_x86_64.tar.gz" | tar -xz -C "$RUNNER_TEMP/bin" kyverno
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Policy unit tests
+        run: kyverno test platform/config/tests
+      - name: Signed release image is admitted (real Sigstore verification)
+        working-directory: platform/config/tests
+        run: |
+          kyverno apply ../base/policies/verify-signed-images.yaml --resource signed-image-pod.yaml \
+            --values-file values.yaml --policy-report > report.yaml
+          grep -q "result: pass" report.yaml || { cat report.yaml; exit 1; }
+      - name: Same image is rejected when another repository is the required signer
+        working-directory: platform/config/tests
+        run: |
+          sed 's#MuhFawad1/\[a-z0-9-\]+/#MuhFawad1/some-other-repo/#' ../base/policies/verify-signed-images.yaml > wrong-signer.yaml
+          kyverno apply wrong-signer.yaml --resource signed-image-pod.yaml --values-file values.yaml --policy-report > report.yaml || true
+          grep -q "result: fail" report.yaml || { cat report.yaml; exit 1; }
+
+  contract:
+    name: Fleet values are valid for llm-gateway v0.1.2
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MuhFawad1/llm-gateway
+          ref: v0.1.2
+          path: llm-gateway
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Render the chart per cloud and check each config with the released binary
+        run: |
+          for cloud in aws azure gcp local; do
+            helm template llm-gateway llm-gateway/deploy/helm/llm-gateway -n llm-gateway \
+              -f workloads/llm-gateway/values.yaml -f "workloads/llm-gateway/values-${cloud}.yaml" \
+              --show-only templates/configmap.yaml | yq '.data["config.yaml"]' > "config-${cloud}.yaml"
+            docker run --rm -e GATEWAY_KEY_PAYMENTS=x -v "$PWD/config-${cloud}.yaml:/c.yaml:ro" \
+              ghcr.io/muhfawad1/llm-gateway:0.1.2 -check -config /c.yaml
+          done

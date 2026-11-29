@@ -1,0 +1,22 @@
+# Meets Pod Security "restricted" so that only the Kyverno tag policy can reject it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: latest-tag-probe
+  namespace: llm-gateway
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: app
+      image: ghcr.io/muhfawad1/llm-gateway:latest
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: ["ALL"]}
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 32Mi}
+      livenessProbe: {httpGet: {path: /healthz, port: 9090}}
+      readinessProbe: {httpGet: {path: /readyz, port: 9090}}

@@ -1,0 +1,77 @@
+name: End-to-end
+
+# Boots a kind cluster, installs Argo CD, registers the cluster as cloud=local and points
+# the whole fleet at the commit under test. Passes when every generated application is
+# Synced and Healthy and the admission policies reject a :latest image.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ARGOCD_VERSION: v3.6.3
+  EXPECTED_APPS: "9"
+
+jobs:
+  fleet:
+    name: Fleet converges on kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: fleet
+      - name: Install Argo CD
+        run: |
+          kubectl create namespace argocd
+          kubectl apply -n argocd --server-side --force-conflicts \
+            -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml"
+          kubectl -n argocd rollout status deploy/argocd-repo-server --timeout=5m
+          kubectl -n argocd rollout status deploy/argocd-applicationset-controller --timeout=5m
+          kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=5m
+      - name: Register the cluster and bootstrap the fleet at this commit
+        env:
+          # The PR head, not the merge commit: Argo CD fetches branch heads from GitHub.
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          kubectl apply -f clusters/local.yaml
+          kubectl -n argocd annotate secret cluster-in-cluster "fleet.gitops/revision=${REVISION}" --overwrite
+          kubectl apply -f bootstrap/root.yaml
+          kubectl -n argocd patch application fleet --type merge \
+            -p "{\"spec\":{\"source\":{\"targetRevision\":\"${REVISION}\"}}}"
+      - name: Every application is Synced and Healthy
+        run: |
+          deadline=$(( $(date +%s) + 1800 ))
+          while true; do
+            total=$(kubectl -n argocd get applications --no-headers 2>/dev/null | wc -l)
+            waiting=$(kubectl -n argocd get applications \
+              -o jsonpath='{range .items[*]}{.status.sync.status}/{.status.health.status}{"\n"}{end}' \
+              | grep -vc '^Synced/Healthy$' || true)
+            echo "$(date +%T) applications=${total} not-ready=${waiting}"
+            if [ "${total}" -ge "${EXPECTED_APPS}" ] && [ "${waiting}" = "0" ]; then break; fi
+            if [ "$(date +%s)" -ge "${deadline}" ]; then exit 1; fi
+            sleep 20
+          done
+          kubectl -n argocd get applications
+          kubectl -n llm-gateway get rollout,pods,externalsecret
+      - name: Admission rejects a :latest image in an enforced namespace
+        run: |
+          if kubectl create -f .github/e2e/latest-tag-pod.yaml; then
+            echo "::error::a :latest image was admitted"; exit 1
+          fi
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl -n argocd get applications -o custom-columns='APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,MESSAGE:.status.operationState.message'
+          kubectl get pods -A
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40
