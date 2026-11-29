@@ -1,0 +1,12 @@
+# Checked against the real signature in CI (needs network): the release image of
+# llm-gateway, signed keylessly by its release.yml workflow on tag v0.1.2. Pinned by
+# digest, as admission would rewrite it (the CLI does not mutate).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: signed-release-image
+  namespace: llm-gateway
+spec:
+  containers:
+    - name: gateway
+      image: ghcr.io/muhfawad1/llm-gateway:0.1.2@sha256:c9b38a92b90ecec1e0a4abdc9fd0af8454a870505ca33579c3bbce5980d82077

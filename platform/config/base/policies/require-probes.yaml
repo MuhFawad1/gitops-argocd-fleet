@@ -1,0 +1,23 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-probes
+  annotations:
+    policies.kyverno.io/title: Require liveness and readiness probes
+    policies.kyverno.io/description: >-
+      Without a readiness probe, rollouts send traffic to pods that cannot serve it, and
+      canary analysis measures the wrong thing.
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchLabels:
+        policy.fleet.gitops/enforce: "true"
+  validations:
+    - message: Liveness and readiness probes are required for every container.
+      expression: "object.spec.containers.all(c, has(c.livenessProbe) && has(c.readinessProbe))"

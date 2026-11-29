@@ -1,0 +1,48 @@
+# kyverno test platform/config/tests
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: workload-policies
+policies:
+  - ../base/policies/require-requests-limits.yaml
+  - ../base/policies/disallow-latest-tag.yaml
+  - ../base/policies/require-probes.yaml
+resources:
+  - resources.yaml
+variables: values.yaml
+results:
+  - policy: require-requests-limits
+    rule: validation
+    kind: Pod
+    resources: [compliant, latest-tag, untagged, no-probes, latest-tag-with-digest]
+    result: pass
+  - policy: require-requests-limits
+    rule: validation
+    kind: Pod
+    resources: [no-limits]
+    result: fail
+  - policy: disallow-latest-tag
+    rule: validation
+    kind: Pod
+    resources: [compliant, no-limits, no-probes]
+    result: pass
+  - policy: disallow-latest-tag
+    rule: validation
+    kind: Pod
+    resources: [untagged, latest-tag, latest-tag-with-digest]
+    result: fail
+  - policy: require-probes
+    rule: validation
+    kind: Pod
+    resources: [compliant, no-limits, latest-tag, untagged, latest-tag-with-digest]
+    result: pass
+  - policy: require-probes
+    rule: validation
+    kind: Pod
+    resources: [no-probes]
+    result: fail
+  - policy: require-requests-limits
+    rule: validation
+    kind: Pod
+    resources: [sandbox-pod]
+    result: skip

@@ -1,0 +1,11 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Values
+metadata:
+  name: values
+namespaceSelector:
+  - name: llm-gateway
+    labels:
+      policy.fleet.gitops/enforce: "true"
+  - name: sandbox
+    labels:
+      team: experiments

@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: compliant
+  namespace: llm-gateway
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/muhfawad1/llm-gateway:0.1.2
+      resources:
+        requests: {cpu: 100m, memory: 128Mi}
+        limits: {memory: 256Mi}
+      livenessProbe: {httpGet: {path: /healthz, port: 9090}, periodSeconds: 10}
+      readinessProbe: {httpGet: {path: /readyz, port: 9090}, periodSeconds: 10}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: no-limits
+  namespace: llm-gateway
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/muhfawad1/llm-gateway:0.1.2
+      livenessProbe: {httpGet: {path: /healthz, port: 9090}, periodSeconds: 10}
+      readinessProbe: {httpGet: {path: /readyz, port: 9090}, periodSeconds: 10}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: latest-tag
+  namespace: llm-gateway
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/muhfawad1/llm-gateway:latest
+      resources:
+        requests: {cpu: 100m, memory: 128Mi}
+        limits: {memory: 256Mi}
+      livenessProbe: {httpGet: {path: /healthz, port: 9090}, periodSeconds: 10}
+      readinessProbe: {httpGet: {path: /readyz, port: 9090}, periodSeconds: 10}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: untagged
+  namespace: llm-gateway
+spec:
+  containers:
+    - name: app
+      image: nginx
+      resources:
+        requests: {cpu: 100m, memory: 128Mi}
+        limits: {memory: 256Mi}
+      livenessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 10}
+      readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: 10}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: no-probes
+  namespace: llm-gateway
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/muhfawad1/llm-gateway:0.1.2
+      resources:
+        requests: {cpu: 100m, memory: 128Mi}
+        limits: {memory: 256Mi}
+---
+# Same violations in a namespace without the enforcement label: the policies skip it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sandbox-pod
+  namespace: sandbox
+spec:
+  containers:
+    - name: app
+      image: nginx:latest
+---
+# What admission actually validates after verify-signed-images has pinned the digest.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: latest-tag-with-digest
+  namespace: llm-gateway
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/muhfawad1/llm-gateway:latest@sha256:0bd33db76c4b250f518a5552bd55b38060529d07e01bf9f2aa4a501a05afc23c
+      resources:
+        requests: {cpu: 100m, memory: 128Mi}
+        limits: {memory: 256Mi}
+      livenessProbe: {httpGet: {path: /healthz, port: 9090}, periodSeconds: 10}
+      readinessProbe: {httpGet: {path: /readyz, port: 9090}, periodSeconds: 10}
